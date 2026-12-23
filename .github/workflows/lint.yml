@@ -66,7 +66,7 @@ jobs:
 
       - name: Run fallow audit
         id: fallow
-        uses: fallow-rs/fallow@71369f80d099e25726ad04382f15aef14a251abc # v3.31.0
+        uses: fallow-rs/fallow@78d3fa200bb9c467ab301581a550045875a4a0ce # v3.58.0
         with:
           command: audit
           format: github-annotations
