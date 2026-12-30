@@ -13,7 +13,7 @@ A [Homebridge](https://homebridge.io) plugin that brings [Wayne Basement Guardia
 
 ## Features
 
-This plugin supports only ["Gemini"](https://basement-guardian.com/collections/iot-pumps/products/copy-of-wayne-basement-guardian-system-battery) pumps. It does not support [Halo](https://basement-guardian.com/collections/iot-pumps/products/halo50).
+This plugin supports ["Gemini"](https://basement-guardian.com/collections/iot-pumps/products/copy-of-wayne-basement-guardian-system-battery) and [HALO](https://basement-guardian.com/collections/iot-pumps/products/halo50) pumps.
 
 ### Gemini
 
@@ -29,7 +29,20 @@ This plugin publishes these accessories:
 - **System Self-Test**: A switch that starts the self-test.
 - **Alarm Mute**: A switch to mute an audible alarm.
 
-## Prerequisites
+### HALO
+
+HALO is a single pump with no battery, so the plugin publishes fewer accessories for it:
+
+- **Sump Pit Flood**: Mapped as a leak sensor. It activates at water level 5, the one level above the level at which the pump starts. This threshold is provisional.
+- **Sump Pit Level**: The water level in the pit. HALO reports a level from 0 through 5, and the plugin publishes it as 0 through 100 percent beside the raw level. [^1]
+- **Primary Pump** and **Primary Pump Running**: These follow the pump. A system test also shows as running. [^1]
+- **Primary Pump Fault**: Activates when the pump health is not "good" or when the system reports a critical pump alert.
+- **Basement Guardian Offline**: HALO has no battery, so a power loss shows as offline.
+- **System Self-Test**: A switch that starts the self-test.
+
+HALO has no Alarm Mute switch, because its mute command has not been tested on hardware yet.
+
+
 
 - Node.js 22 or later
 - Homebridge 1.8 or 2.x

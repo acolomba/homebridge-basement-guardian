@@ -8,6 +8,7 @@
  * @fileoverview Supplies fresh platform account, telemetry, and family inputs.
  */
 
+import { SERVICE_KINDS } from '../src/accessories/services.js';
 import { PLATFORM_NAME } from '../src/settings.js';
 
 import type { ApiDevice } from '../src/cloud/types.js';
@@ -91,7 +92,9 @@ export function fakeFamily(): DeviceFamily<unknown> {
   return {
     deviceTypeId: DEVICE_TYPE_ID,
     displayName: 'Fake Family',
+    model: 'Gemini',
     implemented: true,
+    services: new Set(SERVICE_KINDS),
     validate: () => ({ valid: false, violations: [{ field: 'ac_power', reason: 'missing', scope: 'power' }] }),
     decode: () => ({}),
     capabilities: () => [],
@@ -104,7 +107,9 @@ function powerFamily(): DeviceFamily<unknown> {
   return {
     deviceTypeId: DEVICE_TYPE_ID,
     displayName: 'Power Family',
+    model: 'Gemini',
     implemented: true,
+    services: new Set(SERVICE_KINDS),
     validate: () => ({ valid: true }),
     decode: (snapshot) => ({
       metadata: {},

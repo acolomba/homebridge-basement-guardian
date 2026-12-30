@@ -20,8 +20,11 @@ import { asPlatformAccessory, createFakeAccessory } from '../../features/lib/hom
 import { createBasementGuardianAccessory } from '../../src/accessories/basementGuardian.js';
 import { createCustomCharacteristics } from '../../src/accessories/customCharacteristics.js';
 import { createServiceCatalogue } from '../../src/accessories/serviceCatalogue.js';
+import { SERVICE_KINDS } from '../../src/accessories/services.js';
 import { markTrustReportsUnreadable, refuseRestoredControls } from '../../src/accessories/staleMarking.js';
 import { geminiFamily } from '../../src/device/gemini.js';
+import { haloFamily } from '../../src/device/halo.js';
+import { RECORDED_IDLE_DATA, RECORDED_IDLE_METADATA } from '../device/haloRecordings.js';
 
 import type { FakeHapCharacteristic, FakeHapService } from '../../features/lib/hap.js';
 import type { FakeAccessory } from '../../features/lib/homebridgeApi.js';
@@ -479,7 +482,9 @@ function fakeFamily(overrides: Partial<DeviceFamily<unknown>>): DeviceFamily<unk
   return {
     deviceTypeId: DEVICE_TYPE_ID,
     displayName: 'Wayne Water Gemini',
+    model: 'Gemini',
     implemented: true,
+    services: new Set(SERVICE_KINDS),
     validate: () => ({ valid: true }),
     decode: () => ({ metadata: {} }),
     capabilities: () => [],
@@ -3643,5 +3648,82 @@ test('keeps a lost monitoring path withdrawn across a poll that moves a value du
       distrust: distrustOf(basementGuardianAccessory),
     },
     { mains: CONTACT_NOT_DETECTED, mainsActive: false, distrust: DEGRADED_SCOPES.map((scope) => `${scope} unreachable`) },
+  );
+});
+
+test('never publishes a service the family hardware cannot back', () => {
+  // arrange
+  const accessory = accessoryStandIn();
+  const services = new Set<ServiceKind>(SERVICE_KINDS.filter((kind) => kind !== 'backup-pump'));
+  const family = { ...powerFamily(true), services };
+  const basementGuardianAccessory = accessoryWith(accessory, { registry: registryWith({ kind: 'implemented', family }) });
+
+  // act
+  basementGuardianAccessory.update(buildSnapshot(), 'poll');
+
+  // assert
+  assert.deepStrictEqual(
+    basementGuardianAccessory.services,
+    PUBLISHED_SERVICES.filter((descriptor) => descriptor.kind !== 'backup-pump'),
+  );
+});
+
+test('removes a cached service once the family resolved for it cannot back it', () => {
+  // arrange
+  const accessory = accessoryStandIn();
+  accessoryWith(accessory, { registry: registryWith({ kind: 'implemented', family: powerFamily(true) }) }).update(buildSnapshot(), 'poll');
+  const family = { ...powerFamily(true), services: new Set<ServiceKind>(['sump-pit-flood']) };
+  const narrowed = accessoryWith(accessory, { registry: registryWith({ kind: 'implemented', family }) });
+
+  // act
+  narrowed.update(buildSnapshot(), 'poll');
+
+  // assert
+  assert.deepStrictEqual(
+    narrowed.services.map((descriptor) => descriptor.kind),
+    ['sump-pit-flood'],
+  );
+  assert.strictEqual(accessory.getServiceById(HAP.Service.ContactSensor, 'mains-power-lost'), undefined);
+});
+
+test('publishes the model the resolved family names', () => {
+  // arrange
+  const accessory = accessoryStandIn();
+  const family = { ...powerFamily(true), model: 'HALO' };
+  const basementGuardianAccessory = accessoryWith(accessory, { registry: registryWith({ kind: 'implemented', family }) });
+
+  // act
+  basementGuardianAccessory.update(buildSnapshot(), 'poll');
+
+  // assert
+  assert.strictEqual(accessory.getService(HAP.Service.AccessoryInformation)?.getCharacteristic(HAP.Characteristic.Model).value, 'HALO');
+});
+
+test('publishes a recorded HALO shadow as a single-pump system with no battery', () => {
+  // arrange
+  const accessory = accessoryStandIn();
+  const basementGuardianAccessory = accessoryWith(accessory, { registry: registryWith({ kind: 'implemented', family: haloFamily }) });
+  const snapshot: DeviceSnapshot = {
+    ...buildSnapshot({ deviceTypeId: 'wayneWaterHalo', data: { ...RECORDED_IDLE_DATA } }),
+    metadata: { ...RECORDED_IDLE_METADATA },
+  };
+
+  // act
+  basementGuardianAccessory.update(snapshot, 'poll');
+
+  // assert
+  assert.deepStrictEqual(
+    basementGuardianAccessory.services.map((descriptor) => descriptor.kind),
+    ['sump-pit-flood', 'sump-pit-level', 'primary-pump', 'primary-pump-running', 'primary-pump-fault', 'system-self-test', 'basement-guardian-offline'],
+  );
+  assert.deepStrictEqual(
+    {
+      leak: valueOf(accessory, 'Sump Pit Flood', HAP.Characteristic.LeakDetected),
+      level: valueOf(accessory, 'Sump Pit Level', HAP.Characteristic.WaterLevel),
+      model: accessory.getService(HAP.Service.AccessoryInformation)?.getCharacteristic(HAP.Characteristic.Model).value,
+      firmware: accessory.getService(HAP.Service.AccessoryInformation)?.getCharacteristic(HAP.Characteristic.FirmwareRevision).value,
+      untrusted: basementGuardianAccessory.untrusted,
+    },
+    { leak: HAP.Characteristic.LeakDetected.LEAK_NOT_DETECTED, level: 20, model: 'HALO', firmware: '1.36.1', untrusted: [] },
   );
 });

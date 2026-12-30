@@ -1,8 +1,8 @@
 Feature: Accessory discovery
 
   A valid Gemini on the account becomes one HomeKit accessory, with a truthful AccessoryInformation
-  service populated from validated vendor fields. A HALO or unrecognized device is explained and
-  skipped, and never blocks a valid Gemini in the same inventory. The scenarios use a local fake cloud.
+  service populated from validated vendor fields. An unrecognized device is explained and skipped,
+  and never blocks a valid Gemini in the same inventory. The scenarios use a local fake cloud.
 
   Scenario: A valid Gemini becomes one registered accessory with a populated AccessoryInformation service
     Given these devices:
@@ -11,18 +11,17 @@ Feature: Accessory discovery
     When the plugin starts
     Then the plugin registers one accessory with a truthful accessory information service
 
-  Scenario: A HALO and an unknown device do not block a valid Gemini in the same inventory
+  Scenario: An unknown device does not block a valid Gemini in the same inventory
     Given a short poll interval
     Given these devices:
       | device id          | name          | device type id    |
       | placeholder-gemini | Sump Guardian | wayneWaterGemini  |
-      | placeholder-halo   | Guardian HALO | wayneWaterHalo    |
       | placeholder-other  | Mystery Box   | wayneWaterUnknown |
     When the plugin starts
     Then the plugin registers one accessory with a truthful accessory information service
-    Then the plugin explains the halo and the unknown device once each
+    Then the plugin explains the unknown device once
     Then the plugin polls the vendor at least 2 times
-    Then the plugin explains the halo and the unknown device once each
+    Then the plugin explains the unknown device once
 
   Scenario: An already-cached device is updated on a second poll
     Given these devices:
@@ -47,8 +46,8 @@ Feature: Accessory discovery
     Then the plugin registers one accessory with a truthful accessory information service
     When the vendor reports these devices:
       | device id          | name          | device type id |
-      | placeholder-gemini | Sump Guardian | wayneWaterHalo |
-    Then the accessory remembers the device type "wayneWaterHalo"
+      | placeholder-gemini | Sump Guardian | wayneWaterUnknown |
+    Then the accessory remembers the device type "wayneWaterUnknown"
     Then the cached Gemini services are inactive
     Then the "Sump Pit Level" service reports "Raw Water Level Code" as "1"
     Then the plugin registers one accessory with a truthful accessory information service

@@ -9038,7 +9038,7 @@ describe('createAccountRuntime', () => {
     // arrange
     const commands = mock<CloudApi['sendCommand']>({ exactParams: true, name: 'command dispatch' });
     const { runtime, commandRequests } = harness(t, {
-      devices: [() => Promise.resolve([{ ...geminiDevice(), deviceTypeId: 'wayneWaterHalo' }])],
+      devices: [() => Promise.resolve([{ ...geminiDevice(), deviceTypeId: 'wayneWaterFuture' }])],
       command: commands,
     });
     await runtime.start();
@@ -9050,7 +9050,7 @@ describe('createAccountRuntime', () => {
     // assert
     assert.deepStrictEqual(outcome, { accepted: false, failure: 'vendor-error' });
     assert.deepStrictEqual(snapshot, {
-      identity: { deviceId: DEVICE_ID, deviceTypeId: 'wayneWaterHalo', name: 'Sump System', serialNumber: 'serial-1' },
+      identity: { deviceId: DEVICE_ID, deviceTypeId: 'wayneWaterFuture', name: 'Sump System', serialNumber: 'serial-1' },
       connectivity: { connected: true, timestamp: DEVICE_TIME },
       data: { water_level: 1, primary_pump_running: false, ac_power: true },
       metadata: {},

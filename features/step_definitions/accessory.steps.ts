@@ -14,7 +14,6 @@ import assert from 'node:assert/strict';
 import { Given, Then, When } from '@cucumber/cucumber';
 
 import { createServiceCatalogue } from '../../src/accessories/serviceCatalogue.js';
-import { HALO_DEVICE_TYPE_ID, HALO_DISPLAY_NAME } from '../../src/device/halo.js';
 import { PLATFORM_NAME, PLUGIN_NAME } from '../../src/settings.js';
 import { parseAccessoryDevices } from '../lib/deviceTables.js';
 import { currentAccessory, pushedValue, serviceOf } from '../lib/publishedServices.js';
@@ -166,25 +165,18 @@ Then('the plugin registers one accessory with a truthful accessory information s
   await assertOneAccessoryWithTruthfulAccessoryInformation(this);
 });
 
-const HALO_ROW_DEVICE_ID = 'placeholder-halo';
 const UNKNOWN_ROW_DEVICE_ID = 'placeholder-other';
 const UNKNOWN_ROW_DEVICE_TYPE_ID = 'wayneWaterUnknown';
 
-const EXPECTED_HALO_EXPLANATION =
-  `info Skipping ${HALO_ROW_DEVICE_ID}: ${HALO_DISPLAY_NAME} (${HALO_DEVICE_TYPE_ID}) ` + 'is a recognized but unsupported device family.';
 const EXPECTED_UNKNOWN_EXPLANATION = `info Skipping ${UNKNOWN_ROW_DEVICE_ID}: ${UNKNOWN_ROW_DEVICE_TYPE_ID} is not a recognized device family.`;
 
 // Asserted after every poll a scenario forces, so a repeat proves the explanation logs once per
 // device per run rather than once per poll (D-05).
-function assertHaloAndUnknownExplainedOnceEach(world: BasementGuardianWorld): void {
+Then('the plugin explains the unknown device once', function (this: BasementGuardianWorld): void {
   assert.deepEqual(
-    world.logged.filter((line) => line === EXPECTED_HALO_EXPLANATION || line === EXPECTED_UNKNOWN_EXPLANATION),
-    [EXPECTED_HALO_EXPLANATION, EXPECTED_UNKNOWN_EXPLANATION],
+    this.logged.filter((line) => line === EXPECTED_UNKNOWN_EXPLANATION),
+    [EXPECTED_UNKNOWN_EXPLANATION],
   );
-}
-
-Then('the plugin explains the halo and the unknown device once each', function (this: BasementGuardianWorld): void {
-  assertHaloAndUnknownExplainedOnceEach(this);
 });
 
 // Waits for the accessory's stored vendor name to advance to what a scenario just reported, which

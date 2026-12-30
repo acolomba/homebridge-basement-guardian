@@ -37,7 +37,9 @@ interface SumpState {
 const geminiAdapter = {
   deviceTypeId: 'wayneWaterGemini',
   displayName: 'Basement Guardian Gemini',
+  model: 'Gemini',
   implemented: true,
+  services: new Set(['sump-pit-flood']),
   validate: () => ({ valid: true }),
   decode: () => ({ flooded: false }),
   capabilities: () => ['self-test'],

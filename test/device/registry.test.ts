@@ -10,13 +10,13 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import { geminiFamily } from '../../src/device/gemini.js';
-import { HALO_DEVICE_TYPE_ID } from '../../src/device/halo.js';
+import { HALO_DEVICE_TYPE_ID, haloFamily } from '../../src/device/halo.js';
 import { createFamilyRegistry } from '../../src/device/registry.js';
 
 import type { FamilyOutcome } from '../../src/device/registry.js';
 
 void ({ kind: 'implemented', family: geminiFamily } satisfies FamilyOutcome<unknown>);
-void ({ kind: 'unsupported', deviceTypeId: 'wayneWaterHalo', displayName: 'Wayne Water HALO' } satisfies FamilyOutcome<unknown>);
+void ({ kind: 'unsupported', deviceTypeId: 'wayneWaterFuture', displayName: 'Wayne Water Future' } satisfies FamilyOutcome<unknown>);
 void ({ kind: 'unknown', deviceTypeId: 'somethingElse' } satisfies FamilyOutcome<unknown>);
 
 // @ts-expect-error an implemented outcome carries the family it resolved to
@@ -47,7 +47,7 @@ describe('createFamilyRegistry', () => {
     assert.deepStrictEqual(outcome, { kind: 'unknown', deviceTypeId: 'somethingElse' });
   });
 
-  test('resolves the HALO deviceTypeId to unsupported, not implemented and not unknown', () => {
+  test('resolves the HALO deviceTypeId to the implemented HALO family', () => {
     // arrange
     const registry = createFamilyRegistry();
 
@@ -55,15 +55,37 @@ describe('createFamilyRegistry', () => {
     const outcome = registry.lookup('wayneWaterHalo');
 
     // assert
-    assert.deepStrictEqual(outcome, { kind: 'unsupported', deviceTypeId: 'wayneWaterHalo', displayName: 'Wayne Water HALO' });
+    assert.deepStrictEqual(outcome, { kind: 'implemented', family: haloFamily });
   });
 
-  test('resolves the three outcomes to exactly one kind each, with no overlap', () => {
+  test('resolves a declared family without an adapter to unsupported, not implemented and not unknown', () => {
+    // arrange
+    const registry = createFamilyRegistry(new Map([['wayneWaterFuture', 'Wayne Water Future']]));
+
+    // act
+    const outcome = registry.lookup('wayneWaterFuture');
+
+    // assert
+    assert.deepStrictEqual(outcome, { kind: 'unsupported', deviceTypeId: 'wayneWaterFuture', displayName: 'Wayne Water Future' });
+  });
+
+  test('declares no unsupported family by default', () => {
     // arrange
     const registry = createFamilyRegistry();
 
     // act
-    const kinds = [registry.lookup('wayneWaterGemini').kind, registry.lookup(HALO_DEVICE_TYPE_ID).kind, registry.lookup('somethingElse').kind];
+    const kinds = [registry.lookup('wayneWaterGemini').kind, registry.lookup(HALO_DEVICE_TYPE_ID).kind, registry.lookup('wayneWaterFuture').kind];
+
+    // assert
+    assert.deepStrictEqual(kinds, ['implemented', 'implemented', 'unknown']);
+  });
+
+  test('resolves the three outcomes to exactly one kind each, with no overlap', () => {
+    // arrange
+    const registry = createFamilyRegistry(new Map([['wayneWaterFuture', 'Wayne Water Future']]));
+
+    // act
+    const kinds = [registry.lookup('wayneWaterGemini').kind, registry.lookup('wayneWaterFuture').kind, registry.lookup('somethingElse').kind];
 
     // assert
     assert.deepStrictEqual(kinds, ['implemented', 'unsupported', 'unknown']);

@@ -165,12 +165,11 @@ export interface BasementGuardianAccessoryOptions {
   offlineConfirmationPollCount?: number;
 }
 
-// No literal manufacturer or model string exists on the wire, so these are
-// documented plugin-side literals derived from the vendor's `deviceTypeId`
-// (`wayneWaterGemini`) and `attributes.productLine` (`wayneWater`), not a
-// vendor-reported value.
+// No literal manufacturer string exists on the wire, so this is a documented
+// plugin-side literal derived from the vendor's `attributes.productLine`
+// (`wayneWater`), not a vendor-reported value. The model comes from the
+// family adapter the `deviceTypeId` selected.
 const MANUFACTURER = 'Wayne';
-const MODEL = 'Gemini';
 
 // `mcu_firmware_version` is the only source for `FirmwareRevision`: the MCU
 // governs pump control and is the safety-relevant firmware, so it is never
@@ -449,7 +448,13 @@ function recordProjectionOf(record: PumpRecordValues): PumpRecordProjection {
 
 // Every `PlatformAccessory` already carries this service from its own
 // construction, so it is fetched here and never added again.
-function populateAccessoryInformation(accessory: PlatformAccessory, hap: API['hap'], snapshot: DeviceSnapshot, metadata: Record<string, unknown>): void {
+function populateAccessoryInformation(
+  accessory: PlatformAccessory,
+  hap: API['hap'],
+  snapshot: DeviceSnapshot,
+  model: string,
+  metadata: Record<string, unknown>,
+): void {
   const accessoryInformation = accessory.getService(hap.Service.AccessoryInformation);
 
   if (accessoryInformation === undefined) {
@@ -458,7 +463,7 @@ function populateAccessoryInformation(accessory: PlatformAccessory, hap: API['ha
 
   accessoryInformation
     .setCharacteristic(hap.Characteristic.Manufacturer, MANUFACTURER)
-    .setCharacteristic(hap.Characteristic.Model, MODEL)
+    .setCharacteristic(hap.Characteristic.Model, model)
     .setCharacteristic(hap.Characteristic.SerialNumber, snapshot.identity.serialNumber)
     .setCharacteristic(hap.Characteristic.FirmwareRevision, firmwareRevisionOf(metadata));
 }
@@ -719,11 +724,16 @@ export function createBasementGuardianAccessory(options: BasementGuardianAccesso
   // The row is asked what it can publish before the service exists, because a
   // service added with nothing pushed onto it would sit at HAP's format
   // defaults, and those are this plugin's good-news values (D-014, D-05).
-  function publishRows(input: ProjectionInput): readonly ServiceDescriptor[] {
+  //
+  // A row whose kind the family's hardware cannot back is removed on the same
+  // terms as a suppressed one: a cached accessory that once resolved to a
+  // different family must not keep a tile for a pump or a battery this system
+  // does not have (D-003, D-014).
+  function publishRows(input: ProjectionInput, services: ReadonlySet<ServiceKind>): readonly ServiceDescriptor[] {
     const descriptors: ServiceDescriptor[] = [];
 
     for (const row of catalogue) {
-      if (isSuppressed(row.kind)) {
+      if (isSuppressed(row.kind) || !services.has(row.kind)) {
         removeServiceIfPresent(accessory, row);
 
         continue;
@@ -1050,7 +1060,7 @@ export function createBasementGuardianAccessory(options: BasementGuardianAccesso
       }
 
       if (metadata !== undefined) {
-        populateAccessoryInformation(accessory, hap, snapshot, metadata);
+        populateAccessoryInformation(accessory, hap, snapshot, outcome.family.model, metadata);
       }
 
       lastDecoded = decoded;
@@ -1068,7 +1078,7 @@ export function createBasementGuardianAccessory(options: BasementGuardianAccesso
       records.observe(observationOf(decoded, snapshot.receivedAt));
       observedASnapshot = true;
 
-      published = publishRows(projectionInputOf(decoded, controls.pending));
+      published = publishRows(projectionInputOf(decoded, controls.pending), outcome.family.services);
 
       reportControllerLink(linkLost);
       reportDegradation();

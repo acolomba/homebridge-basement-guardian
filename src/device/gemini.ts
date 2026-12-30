@@ -19,6 +19,19 @@
  * does.
  */
 
+import { SERVICE_KINDS } from '../accessories/services.js';
+
+import {
+  booleanField,
+  numberField,
+  optionalNumber,
+  optionalNumberField,
+  optionalString,
+  optionalStringField,
+  requiredBoolean,
+  requiredEnum,
+  violationsOf,
+} from './fields.js';
 import { isPitFlooded, waterLevelPercentage } from './waterLevel.js';
 
 import type {
@@ -32,14 +45,13 @@ import type {
   FamilyValidation,
   FaultState,
   FieldScope,
-  FieldViolation,
-  FieldViolationReason,
   PowerState,
   PumpState,
   ScopedDomainState,
   SelfTestState,
   WaterState,
 } from './family.js';
+import type { TelemetryCheck } from './fields.js';
 import type { DeviceSnapshot } from './state.js';
 
 /** The vendor `deviceTypeId` that selects the Gemini adapter. */
@@ -104,69 +116,6 @@ const HOURS_OF_PROTECTION_VALUES: ReadonlySet<number> = new Set(PROTECTION_HOURS
 // WW-GEM-ALERT-1, -2, -3, and -11).
 const LOW_BATTERY_HEALTH_VALUES: ReadonlySet<number> = new Set([1, 2, 32]);
 
-/** How one field failed, before the scope that owns it is stamped on. */
-interface FieldFault {
-  field: string;
-  reason: FieldViolationReason;
-}
-
-type FieldCheck = (data: Readonly<Record<string, unknown>>) => FieldFault | undefined;
-
-/** One field's shape check and the scope that stops being trustworthy while that field is invalid (D-04). */
-interface TelemetryCheck {
-  // `metadata` names fields with no safety trust scope. Firmware feeds
-  // AccessoryInformation; a violation preserves its last valid information without
-  // deactivating a safety scope or adding a member to `TrustScope`.
-  scope: FieldScope;
-  check: FieldCheck;
-}
-
-function requiredBoolean(field: string): FieldCheck {
-  return (data) => {
-    if (!(field in data)) {
-      return { field, reason: 'missing' };
-    }
-
-    return typeof data[field] === 'boolean' ? undefined : { field, reason: 'wrong-type' };
-  };
-}
-
-function requiredEnum(field: string, legalValues: ReadonlySet<number>): FieldCheck {
-  return (data) => {
-    if (!(field in data)) {
-      return { field, reason: 'missing' };
-    }
-
-    const value = data[field];
-
-    if (typeof value !== 'number') {
-      return { field, reason: 'wrong-type' };
-    }
-
-    return legalValues.has(value) ? undefined : { field, reason: 'out-of-domain' };
-  };
-}
-
-function optionalNumber(field: string): FieldCheck {
-  return (data) => {
-    if (!(field in data)) {
-      return undefined;
-    }
-
-    return typeof data[field] === 'number' ? undefined : { field, reason: 'wrong-type' };
-  };
-}
-
-function optionalString(field: string): FieldCheck {
-  return (data) => {
-    if (!(field in data)) {
-      return undefined;
-    }
-
-    return typeof data[field] === 'string' ? undefined : { field, reason: 'wrong-type' };
-  };
-}
-
 // `backup_pump_timestamp` and `test_timestamp` are the only two optional
 // telemetry fields; every other of the 16 is required.
 const TELEMETRY_CHECKS: readonly TelemetryCheck[] = [
@@ -205,65 +154,10 @@ const METADATA_CHECKS: readonly TelemetryCheck[] = [
   { scope: 'metadata', check: optionalString('mcu_target_version') },
 ];
 
-function violationsOf(checks: readonly TelemetryCheck[], data: Readonly<Record<string, unknown>>): FieldViolation[] {
-  const violations: FieldViolation[] = [];
-
-  for (const { scope, check } of checks) {
-    const fault = check(data);
-
-    if (fault !== undefined) {
-      violations.push({ ...fault, scope });
-    }
-  }
-
-  return violations;
-}
-
 function validate(snapshot: DeviceSnapshot): FamilyValidation {
   const violations = [...violationsOf(TELEMETRY_CHECKS, snapshot.data), ...violationsOf(METADATA_CHECKS, snapshot.metadata)];
 
   return violations.length === 0 ? { valid: true } : { valid: false, violations };
-}
-
-// `decode()` checks each scope's own fields before decoding that scope. These
-// guards refuse a field that changes type between its check and its read,
-// rather than guessing at a value from a record that stopped being stable.
-function booleanField(data: Readonly<Record<string, unknown>>, field: string): boolean {
-  const value = data[field];
-
-  if (typeof value !== 'boolean') {
-    throw new TypeError(`decode() expected ${field} to be a boolean; validate() must reject this snapshot first`);
-  }
-
-  return value;
-}
-
-function numberField(data: Readonly<Record<string, unknown>>, field: string): number {
-  const value = data[field];
-
-  if (typeof value !== 'number') {
-    throw new TypeError(`decode() expected ${field} to be a number; validate() must reject this snapshot first`);
-  }
-
-  return value;
-}
-
-function optionalNumberField(data: Readonly<Record<string, unknown>>, field: string): number | undefined {
-  return field in data ? numberField(data, field) : undefined;
-}
-
-function optionalStringField(data: Readonly<Record<string, unknown>>, field: string): string | undefined {
-  if (!(field in data)) {
-    return undefined;
-  }
-
-  const value = data[field];
-
-  if (typeof value !== 'string') {
-    throw new TypeError(`decode() expected ${field} to be a string; validate() must reject this snapshot first`);
-  }
-
-  return value;
 }
 
 function protectionHoursPercentage(code: number): number {
@@ -397,7 +291,10 @@ function command(capability: DeviceCapability, requested: boolean): FamilyComman
 export const geminiFamily: DeviceFamily<GeminiDomainState> = {
   deviceTypeId: 'wayneWaterGemini',
   displayName: 'Wayne Water Gemini',
+  model: 'Gemini',
   implemented: true,
+  // The dual-pump system with battery backup backs every service.
+  services: new Set(SERVICE_KINDS),
   validate,
   decode,
   capabilities,
