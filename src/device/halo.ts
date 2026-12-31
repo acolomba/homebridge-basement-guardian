@@ -24,7 +24,9 @@
  *   stops it near 4 in. Level 5 is above the pump-on level, which means water
  *   is rising faster than the pump removes it. That is the provisional flood
  *   threshold, and the raw ordinal publishes beside the verdict so it stays
- *   checkable against a real pit.
+ *   checkable against a real pit. The recorded pump in fact starts at level
+ *   5 and clears the pit in about four seconds, so the family asks the
+ *   accessory to report a flood only once level 5 has held for a minute.
  * - `pump_state` is `on`, `off`, or `test`. A forced system test reports
  *   `test` about one second after the command and `off` about twelve seconds
  *   later, and the test runs the one pump.
@@ -100,6 +102,9 @@ const HALO_MAX_WATER_LEVEL = 5;
  * edit here, the same way Gemini's ladder lives in `./waterLevel.js`.
  */
 export const PROVISIONAL_HALO_FLOOD_WATER_LEVEL = 5;
+
+/** How long level 5 must persist before HALO reports a flood. Provisional, like the level. */
+export const PROVISIONAL_HALO_FLOOD_CONFIRMATION_MS = 60_000;
 
 const WATER_LEVEL_VALUES: ReadonlySet<number> = new Set([0, 1, 2, 3, 4, 5]);
 const PUMP_STATE_VALUES: ReadonlySet<string> = new Set(['on', 'off', 'test']);
@@ -294,6 +299,10 @@ export const haloFamily: DeviceFamily<HaloDomainState> = {
   model: 'HALO',
   implemented: true,
   services: SERVICES,
+  // On a real HALO50 the pump starts at level 5, so level 5 appears for under
+  // a second on every run. A flood is level 5 held for a minute: the pump is
+  // not keeping up.
+  floodConfirmationMs: PROVISIONAL_HALO_FLOOD_CONFIRMATION_MS,
   validate,
   decode,
   capabilities,

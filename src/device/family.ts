@@ -226,6 +226,15 @@ export interface DeviceFamily<TDomainState> {
    * read as a quiet pump nobody reported (D-003, D-014).
    */
   readonly services: ReadonlySet<ServiceKind>;
+  /**
+   * How long a decoded flood must persist before the flood sensor reports it,
+   * in milliseconds. Absent or zero reports it at once.
+   *
+   * A family whose top water level is also where its pump starts reaches that
+   * level for a moment on every normal run, so a flood there is a level that
+   * stays, not a level that was touched.
+   */
+  readonly floodConfirmationMs?: number;
   validate(snapshot: DeviceSnapshot): FamilyValidation;
   /**
    * Decodes every scope whose own fields all validated, and omits every scope

@@ -9,7 +9,13 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { HALO_DEVICE_TYPE_ID, HALO_DISPLAY_NAME, haloFamily, PROVISIONAL_HALO_FLOOD_WATER_LEVEL } from '../../src/device/halo.js';
+import {
+  HALO_DEVICE_TYPE_ID,
+  HALO_DISPLAY_NAME,
+  haloFamily,
+  PROVISIONAL_HALO_FLOOD_CONFIRMATION_MS,
+  PROVISIONAL_HALO_FLOOD_WATER_LEVEL,
+} from '../../src/device/halo.js';
 
 import { RECORDED_IDLE_DATA, RECORDED_IDLE_METADATA, RECORDED_LOW_LEVEL_FLICKER, RECORDED_SELF_TEST_UPDATES } from './haloRecordings.js';
 
@@ -371,5 +377,12 @@ describe('command', () => {
   test('refuses to build an alarm-mute command it has never measured', () => {
     // act & assert
     assert.throws(() => haloFamily.command('alarm-mute', true), /no validated alarm-mute command/);
+  });
+});
+
+describe('flood confirmation', () => {
+  test('asks for level 5 to hold for one minute', () => {
+    // assert
+    assert.deepStrictEqual([haloFamily.floodConfirmationMs, PROVISIONAL_HALO_FLOOD_CONFIRMATION_MS], [60_000, 60_000]);
   });
 });

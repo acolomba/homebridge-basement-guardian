@@ -529,6 +529,12 @@ export function createBasementGuardianAccessory(options: BasementGuardianAccesso
   // itself reports without waiting for another update: a control refused
   // between polls has to answer from the same facts the rows publish from.
   let lastDecoded: unknown = undefined;
+  // A flood the family asked to be confirmed: the timer that confirms it, and
+  // whether it has. The services the last resolved family backs let the timer
+  // republish on the same terms as an update.
+  let floodTimer: unknown = undefined;
+  let floodConfirmed = false;
+  let lastServices: ReadonlySet<ServiceKind> = new Set();
   // Whether a snapshot has ever been observed, which is what says a record
   // exists to publish. Reading one before the first observation throws rather
   // than answering a count of zero from an epoch of 1970, so this is asked
@@ -932,6 +938,50 @@ export function createBasementGuardianAccessory(options: BasementGuardianAccesso
     }
   }
 
+  function clearFloodTimer(): void {
+    if (floodTimer !== undefined) {
+      options.timers.clearTimeout(floodTimer);
+      floodTimer = undefined;
+    }
+  }
+
+  // Holds a decoded flood back until it has persisted for the family's
+  // confirmation window. A water group that did not decode leaves the window
+  // where it was: an invalid reading says nothing about whether the water
+  // went down. A level that drops ends the window and any confirmed flood.
+  function confirmedFlood(decoded: unknown, confirmationMs: number): unknown {
+    const water = isRecord(decoded) ? decoded.water : undefined;
+
+    if (confirmationMs <= 0 || !isRecord(decoded) || !isRecord(water) || typeof water.flooded !== 'boolean') {
+      return decoded;
+    }
+
+    // The decoded state with only the flood verdict replaced.
+    const withFlood = (flooded: boolean): Record<string, unknown> => ({ ...decoded, water: { ...water, flooded } });
+
+    if (!water.flooded) {
+      clearFloodTimer();
+      floodConfirmed = false;
+
+      return decoded;
+    }
+
+    if (floodConfirmed) {
+      return decoded;
+    }
+
+    floodTimer ??= options.timers.setTimeout(() => {
+      floodTimer = undefined;
+      floodConfirmed = true;
+      // The newest decoded state, not the one that armed the window, so a
+      // pump or fault change seen during the window is not rolled back.
+      lastDecoded = Object.assign({}, lastDecoded, { water: { ...water, flooded: true } });
+      published = publishRows(projectionInputOf(lastDecoded, controls.pending), lastServices);
+    }, confirmationMs);
+
+    return withFlood(false);
+  }
+
   // The device's own report is what resolves a pending request, so a request the
   // device never confirms is never resolved by anything the plugin decided
   // (CTRL-03, D-037).
@@ -1063,7 +1113,8 @@ export function createBasementGuardianAccessory(options: BasementGuardianAccesso
         populateAccessoryInformation(accessory, hap, snapshot, outcome.family.model, metadata);
       }
 
-      lastDecoded = decoded;
+      lastServices = outcome.family.services;
+      lastDecoded = confirmedFlood(decoded, outcome.family.floodConfirmationMs ?? 0);
       // Reconciled before the rows publish, so the update that carries the
       // device's confirmation is the same one that resumes publishing reported
       // state for that control.
@@ -1078,7 +1129,7 @@ export function createBasementGuardianAccessory(options: BasementGuardianAccesso
       records.observe(observationOf(decoded, snapshot.receivedAt));
       observedASnapshot = true;
 
-      published = publishRows(projectionInputOf(decoded, controls.pending), outcome.family.services);
+      published = publishRows(projectionInputOf(lastDecoded, controls.pending), outcome.family.services);
 
       reportControllerLink(linkLost);
       reportDegradation();

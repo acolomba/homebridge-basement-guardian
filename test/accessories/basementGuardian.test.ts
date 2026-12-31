@@ -3727,3 +3727,124 @@ test('publishes a recorded HALO shadow as a single-pump system with no battery',
     { leak: HAP.Characteristic.LeakDetected.LEAK_NOT_DETECTED, level: 20, model: 'HALO', firmware: '1.36.1', untrusted: [] },
   );
 });
+
+// A `Timers` stand-in that hands back each armed timeout so a case can fire it.
+function manualTimers(): { timers: Timers; pending: Map<number, () => void>; cleared: number[] } {
+  const pending = new Map<number, () => void>();
+  const cleared: number[] = [];
+  let next = 1;
+  const timers: Timers = {
+    setTimeout: (handler) => {
+      const handle = next;
+      next += 1;
+      pending.set(handle, handler);
+
+      return handle;
+    },
+    setInterval: () => undefined,
+    clearTimeout: (handle) => {
+      cleared.push(handle as number);
+      pending.delete(handle as number);
+    },
+    clearInterval: () => undefined,
+  };
+
+  return { timers, pending, cleared };
+}
+
+function haloSnapshot(waterLevel: number): DeviceSnapshot {
+  return {
+    ...buildSnapshot({ deviceTypeId: 'wayneWaterHalo', data: { ...RECORDED_IDLE_DATA, water_level: waterLevel } }),
+    metadata: { ...RECORDED_IDLE_METADATA },
+  };
+}
+
+function haloLeak(accessory: FakeAccessory): unknown {
+  return valueOf(accessory, 'Sump Pit Flood', HAP.Characteristic.LeakDetected);
+}
+
+test('does not report a HALO flood when level 5 lasts only as long as a normal pump start', () => {
+  // arrange: the levels a real HALO50 reported at 19:54 on 2026-12-30
+  const accessory = accessoryStandIn();
+  const { timers, pending, cleared } = manualTimers();
+  const halo = accessoryWith(accessory, { registry: registryWith({ kind: 'implemented', family: haloFamily }), timers });
+
+  // act
+  const leaks = [4, 5, 4, 3, 0].map((level) => {
+    halo.update(haloSnapshot(level), 'live');
+
+    return haloLeak(accessory);
+  });
+
+  // assert
+  assert.ok(leaks.every((leak) => leak === HAP.Characteristic.LeakDetected.LEAK_NOT_DETECTED));
+  assert.strictEqual(pending.size, 0);
+  assert.strictEqual(cleared.length, 1);
+});
+
+test('reports a HALO flood once level 5 has held for the confirmation window, and clears it when the level drops', () => {
+  // arrange
+  const accessory = accessoryStandIn();
+  const { timers, pending } = manualTimers();
+  const halo = accessoryWith(accessory, { registry: registryWith({ kind: 'implemented', family: haloFamily }), timers });
+  halo.update(haloSnapshot(5), 'live');
+  halo.update(haloSnapshot(5), 'live');
+  const beforeWindow = haloLeak(accessory);
+  const armed = pending.size;
+
+  // act
+  for (const fire of [...pending.values()]) {
+    fire();
+  }
+
+  const afterWindow = haloLeak(accessory);
+  halo.update(haloSnapshot(5), 'live');
+  const stillFlooded = haloLeak(accessory);
+  halo.update(haloSnapshot(3), 'live');
+
+  // assert
+  assert.deepStrictEqual(
+    [armed, beforeWindow, afterWindow, stillFlooded, haloLeak(accessory)],
+    [
+      1,
+      HAP.Characteristic.LeakDetected.LEAK_NOT_DETECTED,
+      HAP.Characteristic.LeakDetected.LEAK_DETECTED,
+      HAP.Characteristic.LeakDetected.LEAK_DETECTED,
+      HAP.Characteristic.LeakDetected.LEAK_NOT_DETECTED,
+    ],
+  );
+});
+
+test('keeps the flood window running across a HALO snapshot whose water level did not validate', () => {
+  // arrange
+  const accessory = accessoryStandIn();
+  const { timers, pending, cleared } = manualTimers();
+  const halo = accessoryWith(accessory, { registry: registryWith({ kind: 'implemented', family: haloFamily }), timers });
+  halo.update(haloSnapshot(5), 'live');
+
+  // act
+  halo.update(haloSnapshot(9), 'live');
+
+  // assert
+  assert.deepStrictEqual([pending.size, cleared.length], [1, 0]);
+});
+
+test('confirms a HALO flood on the newest decoded state, keeping a pump change seen during the window', () => {
+  // arrange
+  const accessory = accessoryStandIn();
+  const { timers, pending } = manualTimers();
+  const halo = accessoryWith(accessory, { registry: registryWith({ kind: 'implemented', family: haloFamily }), timers });
+  halo.update(haloSnapshot(5), 'live');
+  halo.update({ ...haloSnapshot(5), data: { ...RECORDED_IDLE_DATA, water_level: 5, pump_state: 'on' } }, 'live');
+
+  // act
+  for (const fire of [...pending.values()]) {
+    fire();
+  }
+
+  // assert
+  assert.deepStrictEqual(
+    [haloLeak(accessory), valueOf(accessory, 'Primary Pump Running', HAP.Characteristic.ContactSensorState)],
+    [HAP.Characteristic.LeakDetected.LEAK_DETECTED, HAP.Characteristic.ContactSensorState.CONTACT_NOT_DETECTED],
+  );
+});
