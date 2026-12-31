@@ -19,6 +19,7 @@
 
 import type { TrustScope } from './health.js';
 import type { DeviceSnapshot } from './state.js';
+import type { ServiceKind } from '../accessories/services.js';
 
 /** Something a family can ask its device to do. */
 export type DeviceCapability = 'self-test' | 'alarm-mute';
@@ -88,10 +89,16 @@ export interface WaterState {
   flooded: boolean;
 }
 
-/** What the two pumps are doing right now. */
+/**
+ * What the pumps are doing right now.
+ *
+ * A member is `undefined` when the family has no such pump: a single-pump
+ * system reports no backup pump, and an absent fact is never a quiet `false`
+ * (D-014).
+ */
 export interface PumpState {
   primaryRunning: boolean;
-  backupRunning: boolean;
+  backupRunning: boolean | undefined;
   /**
    * The device's own time of the last reported backup activation, in Unix
    * seconds, or `undefined` when the device reports none.
@@ -121,14 +128,21 @@ export interface BatteryState {
   low: boolean;
 }
 
-/** The equipment faults a device reports, one member per fault adapter. */
+/**
+ * The equipment faults a device reports, one member per fault adapter.
+ *
+ * A member is `undefined` when the family reports no such fact at all, which is
+ * different from a fact that failed validation: the whole scope is then absent
+ * instead. A row reading an `undefined` member publishes nothing for it rather
+ * than the quiet half of its adapter (D-014).
+ */
 export interface FaultState {
   primaryPumpFault: boolean;
-  backupPumpFault: boolean;
-  backupPumpFuseBlown: boolean;
-  waterSensorFault: boolean;
+  backupPumpFault: boolean | undefined;
+  backupPumpFuseBlown: boolean | undefined;
+  waterSensorFault: boolean | undefined;
   /** Reported rather than inverted: `true` means the network module still has its link to the pump controller. */
-  controllerLinkPresent: boolean;
+  controllerLinkPresent: boolean | undefined;
 }
 
 /** What the system self-test is doing, and when the device last ran one. */
@@ -200,7 +214,27 @@ export interface DeviceFamily<TDomainState> {
   readonly deviceTypeId: string;
   /** The product name to show a user in a log line. */
   readonly displayName: string;
+  /** The model name `AccessoryInformation` publishes. */
+  readonly model: string;
   readonly implemented: boolean;
+  /**
+   * Every service kind this family's hardware can back.
+   *
+   * A service outside this set is never added, and one already cached is
+   * removed, because the condition it names does not exist on the hardware: a
+   * single-pump system has no backup pump, and a Backup Pump tile there would
+   * read as a quiet pump nobody reported (D-003, D-014).
+   */
+  readonly services: ReadonlySet<ServiceKind>;
+  /**
+   * How long a decoded flood must persist before the flood sensor reports it,
+   * in milliseconds. Absent or zero reports it at once.
+   *
+   * A family whose top water level is also where its pump starts reaches that
+   * level for a moment on every normal run, so a flood there is a level that
+   * stays, not a level that was touched.
+   */
+  readonly floodConfirmationMs?: number;
   validate(snapshot: DeviceSnapshot): FamilyValidation;
   /**
    * Decodes every scope whose own fields all validated, and omits every scope

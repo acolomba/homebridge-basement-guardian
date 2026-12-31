@@ -20,8 +20,11 @@ import { asPlatformAccessory, createFakeAccessory } from '../../features/lib/hom
 import { createBasementGuardianAccessory } from '../../src/accessories/basementGuardian.js';
 import { createCustomCharacteristics } from '../../src/accessories/customCharacteristics.js';
 import { createServiceCatalogue } from '../../src/accessories/serviceCatalogue.js';
+import { SERVICE_KINDS } from '../../src/accessories/services.js';
 import { markTrustReportsUnreadable, refuseRestoredControls } from '../../src/accessories/staleMarking.js';
 import { geminiFamily } from '../../src/device/gemini.js';
+import { haloFamily } from '../../src/device/halo.js';
+import { RECORDED_IDLE_DATA, RECORDED_IDLE_METADATA } from '../device/haloRecordings.js';
 
 import type { FakeHapCharacteristic, FakeHapService } from '../../features/lib/hap.js';
 import type { FakeAccessory } from '../../features/lib/homebridgeApi.js';
@@ -479,7 +482,9 @@ function fakeFamily(overrides: Partial<DeviceFamily<unknown>>): DeviceFamily<unk
   return {
     deviceTypeId: DEVICE_TYPE_ID,
     displayName: 'Wayne Water Gemini',
+    model: 'Gemini',
     implemented: true,
+    services: new Set(SERVICE_KINDS),
     validate: () => ({ valid: true }),
     decode: () => ({ metadata: {} }),
     capabilities: () => [],
@@ -3643,5 +3648,203 @@ test('keeps a lost monitoring path withdrawn across a poll that moves a value du
       distrust: distrustOf(basementGuardianAccessory),
     },
     { mains: CONTACT_NOT_DETECTED, mainsActive: false, distrust: DEGRADED_SCOPES.map((scope) => `${scope} unreachable`) },
+  );
+});
+
+test('never publishes a service the family hardware cannot back', () => {
+  // arrange
+  const accessory = accessoryStandIn();
+  const services = new Set<ServiceKind>(SERVICE_KINDS.filter((kind) => kind !== 'backup-pump'));
+  const family = { ...powerFamily(true), services };
+  const basementGuardianAccessory = accessoryWith(accessory, { registry: registryWith({ kind: 'implemented', family }) });
+
+  // act
+  basementGuardianAccessory.update(buildSnapshot(), 'poll');
+
+  // assert
+  assert.deepStrictEqual(
+    basementGuardianAccessory.services,
+    PUBLISHED_SERVICES.filter((descriptor) => descriptor.kind !== 'backup-pump'),
+  );
+});
+
+test('removes a cached service once the family resolved for it cannot back it', () => {
+  // arrange
+  const accessory = accessoryStandIn();
+  accessoryWith(accessory, { registry: registryWith({ kind: 'implemented', family: powerFamily(true) }) }).update(buildSnapshot(), 'poll');
+  const family = { ...powerFamily(true), services: new Set<ServiceKind>(['sump-pit-flood']) };
+  const narrowed = accessoryWith(accessory, { registry: registryWith({ kind: 'implemented', family }) });
+
+  // act
+  narrowed.update(buildSnapshot(), 'poll');
+
+  // assert
+  assert.deepStrictEqual(
+    narrowed.services.map((descriptor) => descriptor.kind),
+    ['sump-pit-flood'],
+  );
+  assert.strictEqual(accessory.getServiceById(HAP.Service.ContactSensor, 'mains-power-lost'), undefined);
+});
+
+test('publishes the model the resolved family names', () => {
+  // arrange
+  const accessory = accessoryStandIn();
+  const family = { ...powerFamily(true), model: 'HALO' };
+  const basementGuardianAccessory = accessoryWith(accessory, { registry: registryWith({ kind: 'implemented', family }) });
+
+  // act
+  basementGuardianAccessory.update(buildSnapshot(), 'poll');
+
+  // assert
+  assert.strictEqual(accessory.getService(HAP.Service.AccessoryInformation)?.getCharacteristic(HAP.Characteristic.Model).value, 'HALO');
+});
+
+test('publishes a recorded HALO shadow as a single-pump system with no battery', () => {
+  // arrange
+  const accessory = accessoryStandIn();
+  const basementGuardianAccessory = accessoryWith(accessory, { registry: registryWith({ kind: 'implemented', family: haloFamily }) });
+  const snapshot: DeviceSnapshot = {
+    ...buildSnapshot({ deviceTypeId: 'wayneWaterHalo', data: { ...RECORDED_IDLE_DATA } }),
+    metadata: { ...RECORDED_IDLE_METADATA },
+  };
+
+  // act
+  basementGuardianAccessory.update(snapshot, 'poll');
+
+  // assert
+  assert.deepStrictEqual(
+    basementGuardianAccessory.services.map((descriptor) => descriptor.kind),
+    ['sump-pit-flood', 'sump-pit-level', 'primary-pump', 'primary-pump-running', 'primary-pump-fault', 'system-self-test', 'basement-guardian-offline'],
+  );
+  assert.deepStrictEqual(
+    {
+      leak: valueOf(accessory, 'Sump Pit Flood', HAP.Characteristic.LeakDetected),
+      level: valueOf(accessory, 'Sump Pit Level', HAP.Characteristic.WaterLevel),
+      model: accessory.getService(HAP.Service.AccessoryInformation)?.getCharacteristic(HAP.Characteristic.Model).value,
+      firmware: accessory.getService(HAP.Service.AccessoryInformation)?.getCharacteristic(HAP.Characteristic.FirmwareRevision).value,
+      untrusted: basementGuardianAccessory.untrusted,
+    },
+    { leak: HAP.Characteristic.LeakDetected.LEAK_NOT_DETECTED, level: 20, model: 'HALO', firmware: '1.36.1', untrusted: [] },
+  );
+});
+
+// A `Timers` stand-in that hands back each armed timeout so a case can fire it.
+function manualTimers(): { timers: Timers; pending: Map<number, () => void>; cleared: number[] } {
+  const pending = new Map<number, () => void>();
+  const cleared: number[] = [];
+  let next = 1;
+  const timers: Timers = {
+    setTimeout: (handler) => {
+      const handle = next;
+      next += 1;
+      pending.set(handle, handler);
+
+      return handle;
+    },
+    setInterval: () => undefined,
+    clearTimeout: (handle) => {
+      cleared.push(handle as number);
+      pending.delete(handle as number);
+    },
+    clearInterval: () => undefined,
+  };
+
+  return { timers, pending, cleared };
+}
+
+function haloSnapshot(waterLevel: number): DeviceSnapshot {
+  return {
+    ...buildSnapshot({ deviceTypeId: 'wayneWaterHalo', data: { ...RECORDED_IDLE_DATA, water_level: waterLevel } }),
+    metadata: { ...RECORDED_IDLE_METADATA },
+  };
+}
+
+function haloLeak(accessory: FakeAccessory): unknown {
+  return valueOf(accessory, 'Sump Pit Flood', HAP.Characteristic.LeakDetected);
+}
+
+test('does not report a HALO flood when level 5 lasts only as long as a normal pump start', () => {
+  // arrange: the levels a real HALO50 reported at 19:54 on 2026-12-30
+  const accessory = accessoryStandIn();
+  const { timers, pending, cleared } = manualTimers();
+  const halo = accessoryWith(accessory, { registry: registryWith({ kind: 'implemented', family: haloFamily }), timers });
+
+  // act
+  const leaks = [4, 5, 4, 3, 0].map((level) => {
+    halo.update(haloSnapshot(level), 'live');
+
+    return haloLeak(accessory);
+  });
+
+  // assert
+  assert.ok(leaks.every((leak) => leak === HAP.Characteristic.LeakDetected.LEAK_NOT_DETECTED));
+  assert.strictEqual(pending.size, 0);
+  assert.strictEqual(cleared.length, 1);
+});
+
+test('reports a HALO flood once level 5 has held for the confirmation window, and clears it when the level drops', () => {
+  // arrange
+  const accessory = accessoryStandIn();
+  const { timers, pending } = manualTimers();
+  const halo = accessoryWith(accessory, { registry: registryWith({ kind: 'implemented', family: haloFamily }), timers });
+  halo.update(haloSnapshot(5), 'live');
+  halo.update(haloSnapshot(5), 'live');
+  const beforeWindow = haloLeak(accessory);
+  const armed = pending.size;
+
+  // act
+  for (const fire of [...pending.values()]) {
+    fire();
+  }
+
+  const afterWindow = haloLeak(accessory);
+  halo.update(haloSnapshot(5), 'live');
+  const stillFlooded = haloLeak(accessory);
+  halo.update(haloSnapshot(3), 'live');
+
+  // assert
+  assert.deepStrictEqual(
+    [armed, beforeWindow, afterWindow, stillFlooded, haloLeak(accessory)],
+    [
+      1,
+      HAP.Characteristic.LeakDetected.LEAK_NOT_DETECTED,
+      HAP.Characteristic.LeakDetected.LEAK_DETECTED,
+      HAP.Characteristic.LeakDetected.LEAK_DETECTED,
+      HAP.Characteristic.LeakDetected.LEAK_NOT_DETECTED,
+    ],
+  );
+});
+
+test('keeps the flood window running across a HALO snapshot whose water level did not validate', () => {
+  // arrange
+  const accessory = accessoryStandIn();
+  const { timers, pending, cleared } = manualTimers();
+  const halo = accessoryWith(accessory, { registry: registryWith({ kind: 'implemented', family: haloFamily }), timers });
+  halo.update(haloSnapshot(5), 'live');
+
+  // act
+  halo.update(haloSnapshot(9), 'live');
+
+  // assert
+  assert.deepStrictEqual([pending.size, cleared.length], [1, 0]);
+});
+
+test('confirms a HALO flood on the newest decoded state, keeping a pump change seen during the window', () => {
+  // arrange
+  const accessory = accessoryStandIn();
+  const { timers, pending } = manualTimers();
+  const halo = accessoryWith(accessory, { registry: registryWith({ kind: 'implemented', family: haloFamily }), timers });
+  halo.update(haloSnapshot(5), 'live');
+  halo.update({ ...haloSnapshot(5), data: { ...RECORDED_IDLE_DATA, water_level: 5, pump_state: 'on' } }, 'live');
+
+  // act
+  for (const fire of [...pending.values()]) {
+    fire();
+  }
+
+  // assert
+  assert.deepStrictEqual(
+    [haloLeak(accessory), valueOf(accessory, 'Primary Pump Running', HAP.Characteristic.ContactSensorState)],
+    [HAP.Characteristic.LeakDetected.LEAK_DETECTED, HAP.Characteristic.ContactSensorState.CONTACT_NOT_DETECTED],
   );
 });

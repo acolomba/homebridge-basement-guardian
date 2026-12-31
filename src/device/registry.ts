@@ -16,7 +16,7 @@
  */
 
 import { geminiFamily } from './gemini.js';
-import { HALO_DEVICE_TYPE_ID, HALO_DISPLAY_NAME } from './halo.js';
+import { haloFamily } from './halo.js';
 
 import type { DeviceFamily } from './family.js';
 
@@ -61,6 +61,11 @@ export interface FamilyRegistry {
 /**
  * Builds the family registry.
  *
+ * `unsupportedFamilies` maps a recognized `deviceTypeId` that has no adapter
+ * yet to its product name. Every known family is implemented today, so it is
+ * empty by default; the outcome stays so a future family can be declared
+ * before it is implemented (DEV-01).
+ *
  * The registry is a `Map` populated once at build time, never a switch
  * statement, so a future family is added here alone (DEV-02). Every
  * `deviceTypeId` neither map recognises answers `unknown`.
@@ -69,9 +74,11 @@ export interface FamilyRegistry {
  * lives in `shouldLog`'s own closure-held map, a separate concern a caller
  * drives explicitly once per device per registry-observed change.
  */
-export function createFamilyRegistry(): FamilyRegistry {
-  const families = new Map<string, DeviceFamily<unknown>>([[geminiFamily.deviceTypeId, geminiFamily]]);
-  const unsupportedFamilies = new Map<string, string>([[HALO_DEVICE_TYPE_ID, HALO_DISPLAY_NAME]]);
+export function createFamilyRegistry(unsupportedFamilies: ReadonlyMap<string, string> = new Map()): FamilyRegistry {
+  const families = new Map<string, DeviceFamily<unknown>>([
+    [geminiFamily.deviceTypeId, geminiFamily],
+    [haloFamily.deviceTypeId, haloFamily],
+  ]);
   const lastLoggedDeviceTypeId = new Map<string, string>();
 
   return {

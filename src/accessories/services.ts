@@ -93,6 +93,24 @@ export function isNotificationServiceKind(value: unknown): value is Notification
 export type ServiceKind = CoreServiceKind | NotificationServiceKind;
 
 /**
+ * Every service kind, core kinds first and then the removable notifications.
+ *
+ * A family whose hardware backs every service publishes this set as its own.
+ */
+export const SERVICE_KINDS: readonly ServiceKind[] = [
+  'sump-pit-flood',
+  'sump-pit-level',
+  'primary-pump',
+  'primary-pump-running',
+  'backup-pump',
+  'sump-mains-power',
+  'backup-battery',
+  'system-self-test',
+  'alarm-mute',
+  ...NOTIFICATION_SERVICE_KINDS,
+];
+
+/**
  * One service published on one accessory.
  *
  * `kind` and `subtype` do not key a descriptor on their own: the backup battery

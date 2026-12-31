@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- Added support for HALO single-pump systems: flood, pit level, pump running, pump fault, offline, and self-test. The field meanings and the self-test command come from a real HALO50, and the tests use its recorded payloads.
+- A family now declares which services its hardware can back, and the plugin removes a cached service the resolved family cannot back.
+- The accessory model now comes from the family: "Gemini" or "HALO".
+
 ## [0.1.2] - 2026-10-24
 
 - The plugin no longer shows old or failed data as a normal state in several cases that a full code review found. (#23)
